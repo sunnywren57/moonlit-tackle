@@ -5,6 +5,7 @@ import { WATERS } from './data.js';
 
 export const W = 1280, H = 720;
 const WATER_Y = 512;
+const norm = ([x, y]) => { const d = Math.hypot(x, y) || 1; return [x / d, y / d]; };
 
 // Mouth point of every fish illustration, as a fraction of its image
 // (measured from the artwork), so the hook and line end exactly in the
@@ -18,8 +19,8 @@ export const MOUTHS = {
   30:[.058,.748],31:[.055,.546],32:[.026,.505],33:[.025,.755],34:[.065,.579],35:[.069,.61],
   36:[.025,.544],37:[.047,.529],38:[.0,.569],39:[.05,.528],40:[.034,.532],41:[.072,.5],
   42:[.026,.569],43:[.029,.514],44:[.081,.621],45:[.025,.539],46:[.031,.747],47:[.009,.566],
-  48:[.028,.557],49:[.069,.546],50:[.14,.13],51:[.62,.14],52:[.10,.08],53:[.15,.10],
-  54:[.08,.13],55:[.33,.083],56:[.019,.652],57:[.069,.438],58:[.076,.534],59:[.032,.518],
+  48:[.028,.557],49:[.069,.546],50:[.065,.205],51:[.675,.245],52:[.075,.085],53:[.045,.08],
+  54:[.015,.325],55:[.32,.08],56:[.019,.652],57:[.069,.438],58:[.076,.534],59:[.032,.518],
 };
 export function fishArtSrc(fish) {
   return fish.sprite ? `assets/sprites/fish-${fish.sprite}.webp`
@@ -85,6 +86,7 @@ export class Painter {
     this.drawBackdrop(game);
     this.drawWater(game);
     const boat = this.drawBoatAndFisher(game);
+    this.boat = boat; // rod tip + lantern, shared with fish/hook geometry
     this.drawLineAndBobber(game, boat);
     this.drawFightFish(game);
     this.drawParticles(dt);
@@ -339,9 +341,20 @@ export class Painter {
       return;
     }
     if (game.phase === 'escaped') {
-      // the fish shook the hook: bobber floats free, no line to the rod
-      const pos = this.bobberPos(game, boat);
-      if (pos) this.drawBobber(pos[0], pos[1], false);
+      // the fish shook the hook free: the whole rig recoils toward the
+      // rod and hangs from the tip — line, bobber, leader, empty hook —
+      // nothing floats on the water untethered
+      const swayX = Math.sin(this.t * 5.2) * 14;
+      const bx = tx + 96 + swayX, by = ty + 168;
+      this.paintedLine(tx, ty, tx + 70 + swayX, ty + 84, bx, by - 17,
+        { lantern: boat.lantern });
+      this.drawBobber(bx, by, false);
+      const hx = bx + 8 + swayX * 0.5, hy = by + 52;
+      this.paintedLine(bx, by + 9, bx + 6 + swayX * 0.4, by + 32, hx, hy - 14,
+        { lantern: boat.lantern });
+      const u = norm([bx - hx, by - hy]);
+      this.drawHook({ mouth: [hx, hy], eye: [hx, hy - 14], s: 0.95,
+        u, side: [u[1], -u[0]] });
       return;
     }
     if (game.phase === 'aim' || game.phase === 'charging') {
@@ -362,17 +375,20 @@ export class Painter {
       return;
     }
     const target = game.phase === 'fight' && game.fight
-      ? this.hookPos(game) : this.bobberPos(game, boat);
+      ? this.hookGeom(game, boat.tip).eye : this.bobberPos(game, boat);
     if (!target) return;
-    // The line leaves the rod TIP and ends at the hook in the fish's
-    // mouth (fight) or at the bobber. Even at full tension it keeps a
-    // micro catenary — a real line under load still curves a little —
-    // and the sag deepens as tension falls or while waiting.
+    // The line leaves the rod TIP and is tied to the hook's EYE (fight:
+    // the hook point itself is embedded in the fish's lip, the eye sits
+    // clear of the mouth along the pull) or to the top of the bobber's
+    // stem. Even at full tension it keeps a micro catenary — a real line
+    // under load still curves a little — and the sag deepens as tension
+    // falls or while waiting.
+    const lineEnd = game.phase === 'fight' ? target : [target[0], target[1] - 17];
     const tension = game.phase === 'fight' && game.fight ? game.fight.tension : 0;
     const sag = game.phase === 'fight' ? 12 + (1 - Math.min(1, tension)) * 32
       : game.phase === 'flying' ? 30 : 70;
-    this.paintedLine(tx, ty, (tx + target[0]) / 2, (ty + target[1]) / 2 + sag,
-      target[0], target[1], { tension, lantern: boat.lantern });
+    this.paintedLine(tx, ty, (tx + lineEnd[0]) / 2, (ty + lineEnd[1]) / 2 + sag,
+      lineEnd[0], lineEnd[1], { tension, lantern: boat.lantern });
     if (game.phase !== 'fight') {
       const [x, y] = target;
       if (game.phase !== 'flying') {
@@ -473,8 +489,9 @@ export class Painter {
     const w = size * 1.62; return [w, w / aspect];
   }
 
-  // where the hook sits in the fish's mouth, in world space: the mouth
-  // point measured from that species' own illustration, rotated by tilt
+  // where the hook point embeds in the fish's lip, in world space: the
+  // mouth point measured from that species' own illustration, rotated
+  // by the fish's tilt
   hookPos(game) {
     const { x, y, size, tilt } = this.fightGeom(game);
     const fish = game.fight.fish;
@@ -483,6 +500,21 @@ export class Painter {
     const hx = (mx - 0.5) * w, hy = (my - 0.5) * h;
     const cos = Math.cos(tilt), sin = Math.sin(tilt);
     return [x + hx * cos - hy * sin, y + hx * sin + hy * cos];
+  }
+
+  // full hook geometry: point embedded in the lip corner, bend hanging
+  // outside/below the mouth, shank rising along the pull toward the rod,
+  // eye clear of the mouth where the line is tied. u = pull direction
+  // (mouth -> rod tip), side = the bend side (down/out of the mouth).
+  hookGeom(game, tip) {
+    const mouth = this.hookPos(game);
+    const { size } = this.fightGeom(game);
+    const s = Math.max(0.62, Math.min(1.3, size / 155));
+    const u = norm([tip[0] - mouth[0], tip[1] - mouth[1]]);
+    const side = [u[1], -u[0]];
+    const eye = [mouth[0] + (u[0] * 19 + side[0] * 0.5) * s,
+                 mouth[1] + (u[1] * 19 + side[1] * 0.5) * s];
+    return { mouth, eye, s, u, side };
   }
 
   drawFightFish(game) {
@@ -502,7 +534,8 @@ export class Painter {
     // shadow on the water under the fish, then the fish itself
     c.fillStyle = 'rgba(3,14,26,0.42)';
     c.beginPath(); c.ellipse(x, surfY + 30, size * 0.72, 15, 0, 0, 7); c.fill();
-    this.drawFish(f.fish, x, y, size, tilt, true, this.hookPos(game));
+    this.drawFish(f.fish, x, y, size, tilt, true,
+      this.hookGeom(game, this.boat ? this.boat.tip : [x - 300, y - 200]));
     if (leapK < 0.65) {
       // not fully airborne: the lower body is under the surface, so wash
       // translucent water over everything below the waterline
@@ -536,20 +569,48 @@ export class Painter {
       paintProceduralFish(c, fish, size, this.t); // only while art loads
     }
     c.restore();
-    if (hooked) this.drawHook(...(hookAt ?? [x - w * 0.47, y]));
+    if (hooked && hookAt) this.drawHook(hookAt);
   }
-  drawHook(x, y) {
-    // a small steel hook whose shank meets the line end in the mouth,
-    // moonlit steel rather than flat white
+
+  // The hook, embedded: its point disappears into the lip corner, the
+  // bend hangs outside the mouth, the shank rises along the pull and
+  // the eye — where the line is tied — sits clear of the lips. Drawn in
+  // the pull frame (a = toward the rod, b = bend side) so it stays
+  // seated in the mouth at any fish size, tilt or leap phase.
+  drawHook({ mouth, eye, s, u, side }) {
     const c = this.ctx;
-    c.strokeStyle = 'rgba(198,216,228,0.92)'; c.lineWidth = 2.4; c.lineCap = 'round';
-    c.beginPath();
-    c.moveTo(x, y - 3);
-    c.quadraticCurveTo(x + 2, y + 8, x - 6, y + 9);
-    c.quadraticCurveTo(x - 12, y + 9, x - 11, y + 1);
-    c.stroke();
-    c.fillStyle = 'rgba(220,234,244,0.95)';
-    c.beginPath(); c.arc(x, y - 4, 2.4, 0, 7); c.fill();
+    const P = (a, b) => [mouth[0] + (u[0] * a + side[0] * b) * s,
+                         mouth[1] + (u[1] * a + side[1] * b) * s];
+    // pinch shadow where the point enters the lip
+    c.fillStyle = 'rgba(52,18,10,0.38)';
+    c.beginPath(); c.ellipse(mouth[0], mouth[1], 3.4 * s, 2.6 * s, 0, 0, 7); c.fill();
+    const path = () => {
+      c.beginPath();
+      let [x, y] = P(-2.5, 0.5); c.moveTo(x, y); // point, inside the lip
+      [x, y] = P(4.5, 13.5);
+      const [cx1, cy1] = P(-1, 9.5);
+      c.quadraticCurveTo(cx1, cy1, x, y); // out of the mouth, round the bend
+      [x, y] = P(13.5, 7);
+      const [cx2, cy2] = P(10, 13.5);
+      c.quadraticCurveTo(cx2, cy2, x, y); // up the shank
+      const [cx3, cy3] = P(16.5, 3);
+      c.quadraticCurveTo(cx3, cy3, eye[0], eye[1]); // to the eye
+    };
+    c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+    c.strokeStyle = 'rgba(8,20,32,0.50)'; c.lineWidth = 4.6 * s;
+    c.save(); c.translate(0, 1.2); path(); c.stroke(); c.restore();
+    c.strokeStyle = 'rgba(210,226,236,0.96)'; c.lineWidth = 2.7 * s;
+    path(); c.stroke();
+    c.strokeStyle = 'rgba(255,244,214,0.75)'; c.lineWidth = 1.1 * s;
+    c.save(); c.translate(-0.6, -0.6); path(); c.stroke(); c.restore();
+    // barb, angled back from the point inside the bend
+    const [bx1, by1] = P(0.6, 4.6), [bx2, by2] = P(-2.4, 7.6);
+    c.strokeStyle = 'rgba(210,226,236,0.9)'; c.lineWidth = 1.6 * s;
+    c.beginPath(); c.moveTo(bx1, by1); c.lineTo(bx2, by2); c.stroke();
+    // eye ring, line tied here
+    c.strokeStyle = 'rgba(222,236,246,0.95)'; c.lineWidth = 2.0 * s;
+    c.beginPath(); c.arc(eye[0], eye[1], 3.2 * s, 0, 7); c.stroke();
+    c.restore();
   }
 
   drawParticles(dt) {

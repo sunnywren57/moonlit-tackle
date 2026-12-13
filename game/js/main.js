@@ -177,6 +177,8 @@ function stageShot(name) {
   game.ownedGear = new Set(['rod1', 'rod2', 'line1', 'line2', 'lamp1', 'lamp2']);
   game.rod = 'rod2'; game.line = 'line2'; game.lamp = 'lamp2';
   for (let i = 0; i < 23; i++) game.log.set(FISH[i * 2].id, { count: 1 + (i % 4), bestKg: 0.4 + i * 0.13 });
+  // same log in every staged shot, so HUD/log/catch numbers agree
+  for (const i of [23, 25, 27, 29]) game.log.set(FISH[i].id, { count: 2, bestKg: 1.1 });
   // today's basket: six fish, exactly one Rare (quest progress 1 of 2),
   // and every counter derived from it so the numbers agree everywhere
   game.basket = [2, 9, 14, 21, 26, 33].map((i) => {
@@ -208,7 +210,6 @@ function stageShot(name) {
     game.lastCatch = { fish: koi, kg: 6.84, value, isNew: true, isRecord: false, perfect: true };
     game.screen = 'catch'; game.phase = 'aim';
   } else if (name === 'logshop') {
-    for (let i = 23; i < 31; i++) game.log.set(FISH[i].id, { count: 2, bestKg: 1.1 });
     game.screen = 'log'; game.phase = 'aim';
   } else if (name === 'rain') {
     game.weather = 'rain'; game.water = 3; game.clock = 0.44;
