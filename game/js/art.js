@@ -226,7 +226,7 @@ export class Painter {
       : (game.phase === 'fight' || game.phase === 'waiting' || game.phase === 'bite') ? 'reel'
       : 'cast';
     const img = this.images[pose];
-    const feetX = bx + 168, feetY = by + 26;
+    const feetX = bx + 144, feetY = by + 26;
     const height = pose === 'triumph' ? 330 : 342;
     const lean = game.phase === 'fight' && game.fight
       ? -0.05 - game.fight.tension * 0.10 + Math.sin(this.t * 9) * 0.006 * game.fight.tension
@@ -240,17 +240,24 @@ export class Painter {
       c.drawImage(img, -w / 2, -height, w, height);
       c.restore();
     }
-    // rod tip in world space, per pose
-    const tips = { cast: [feetX + 118, feetY - 334], reel: [feetX + 120, feetY - 208], triumph: [feetX + 56, feetY - 308] };
-    return { tip: tips[pose], lantern: [lx, ly + bob], feet: [feetX, feetY] };
+    // rod tip in world space: per-pose local anchor from the sprite geometry
+    // (cast tip top-right, reel tip flipped to the right), rotated by the same
+    // lean + sway as the sprite so the line always leaves the rod she holds
+    const localTips = { cast: [114, -340], reel: [119, -200], triumph: [56, -308] };
+    const [lx2, ly2] = localTips[pose];
+    const ang = lean + sway, cos = Math.cos(ang), sin = Math.sin(ang);
+    const tip = [feetX + lx2 * cos - ly2 * sin, feetY + lx2 * sin + ly2 * cos];
+    return { tip, lantern: [lx, ly + bob], feet: [feetX, feetY] };
   }
 
-  bobberPos(game) {
+  bobberPos(game, boat = null) {
     if (!game.bobber) return null;
     if (game.phase === 'flying') {
+      // the lure leaves from the rod tip she is holding, not a fixed point
       const k = Math.min(1, game.flight);
-      const x = (game.bobber.x + (game.bobber.tx - game.bobber.x) * k) * W;
-      const y = (game.bobber.y + (game.bobber.ty - game.bobber.y) * k) * H
+      const [sx, sy] = boat ? boat.tip : [game.bobber.x * W, game.bobber.y * H];
+      const x = sx + (game.bobber.tx * W - sx) * k;
+      const y = sy + (game.bobber.ty * H - sy) * k
         - Math.sin(k * Math.PI) * 190;
       return [x, y];
     }
@@ -261,7 +268,9 @@ export class Painter {
 
   drawLineAndBobber(game, boat) {
     const c = this.ctx;
-    if (game.phase === 'aim' || game.phase === 'charging' || game.screen === 'catch') {
+    // triumph pose lifts the fish with both hands — no rod, no loose line
+    if (game.screen === 'catch') return;
+    if (game.phase === 'aim' || game.phase === 'charging') {
       // loose line from the rod tip, lure dangling and glinting
       const [tx, ty] = boat.tip;
       const swayX = Math.sin(this.t * 1.8) * 14;
@@ -278,7 +287,7 @@ export class Painter {
       return;
     }
     const target = game.phase === 'fight' && game.fight
-      ? this.fightFishPos(game) : this.bobberPos(game);
+      ? this.hookPos(game) : this.bobberPos(game, boat);
     if (!target) return;
     const [tx, ty] = boat.tip;
     const tension = game.phase === 'fight' && game.fight ? game.fight.tension : 0.15;
@@ -344,11 +353,28 @@ export class Painter {
     return [x, y, leapK];
   }
 
+  // fight geometry shared by the fish, the hook and the line's far end
+  fightGeom(game) {
+    const f = game.fight;
+    const [x, y, leapK] = this.fightFishPos(game);
+    const size = Math.min(268, 92 + f.kg * 13 + f.fish.rarity * 27);
+    const tilt = -0.5 + leapK * 0.9 + Math.sin(this.t * 11) * 0.14 * (0.4 + f.tension);
+    return { x, y, leapK, size, tilt };
+  }
+
+  // where the hook sits in the fish's mouth, in world space
+  hookPos(game) {
+    const { x, y, size, tilt } = this.fightGeom(game);
+    const [hx, hy] = game.fight.fish.sprite
+      ? [0, -size * 0.52] : [-size * 0.42, -size * 0.10];
+    const cos = Math.cos(tilt), sin = Math.sin(tilt);
+    return [x + hx * cos - hy * sin, y + hx * sin + hy * cos];
+  }
+
   drawFightFish(game) {
     if (game.phase !== 'fight' || !game.fight) return;
     const c = this.ctx, f = game.fight;
-    const [x, y, leapK] = this.fightFishPos(game);
-    const size = Math.min(268, 92 + f.kg * 13 + f.fish.rarity * 27);
+    const { x, y, leapK, size, tilt } = this.fightGeom(game);
     // wake + foam ring at the surface under the fish
     const surfY = WATER_Y + 66 + (f.distance / 85) * 60;
     c.strokeStyle = 'rgba(200,238,250,0.65)'; c.lineWidth = 2.6;
@@ -359,8 +385,7 @@ export class Painter {
     }
     c.globalAlpha = 1;
     if (leapK > 0.04 && Math.random() < 0.55) this.splash(x, surfY + 14, 3, 0.8);
-    const tilt = -0.5 + leapK * 0.9 + Math.sin(this.t * 11) * 0.14 * (0.4 + f.tension);
-    this.drawFish(f.fish, x, y, size, tilt, true);
+    this.drawFish(f.fish, x, y, size, tilt, true, this.hookPos(game));
     if (f.surge > 0) {
       c.font = '900 25px Georgia, serif'; c.textAlign = 'center';
       c.lineWidth = 6; c.strokeStyle = 'rgba(60,10,4,0.9)';
@@ -371,7 +396,7 @@ export class Painter {
   }
 
   // one fish, painted: sprite for the six legends, procedural for the rest
-  drawFish(fish, x, y, size, tilt = 0, hooked = false) {
+  drawFish(fish, x, y, size, tilt = 0, hooked = false, hookAt = null) {
     const c = this.ctx;
     c.save(); c.translate(x, y); c.rotate(tilt);
     if (fish.sprite && this.images['fish-' + fish.sprite].complete) {
@@ -380,12 +405,12 @@ export class Painter {
       c.shadowColor = 'rgba(255,210,110,0.45)'; c.shadowBlur = 26;
       c.drawImage(img, -w / 2, -h / 2, w, h);
       c.restore();
-      if (hooked) this.drawHook(x, y - size * 0.52);
+      if (hooked) this.drawHook(...(hookAt ?? [x, y - size * 0.52]));
       return;
     }
     paintProceduralFish(c, fish, size, this.t);
     c.restore();
-    if (hooked) this.drawHook(x - size * 0.42, y - size * 0.1);
+    if (hooked) this.drawHook(...(hookAt ?? [x - size * 0.42, y - size * 0.1]));
   }
   drawHook(x, y) {
     const c = this.ctx;
