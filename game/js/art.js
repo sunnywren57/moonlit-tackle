@@ -187,7 +187,7 @@ export class Painter {
       : 'cast';
     const img = this.images['plate-' + pose];
     const anchors = {
-      cast:    { tip: [0.745, 0.042], lantern: [0.885, 0.420], basket: [0.215, 0.640] },
+      cast:    { tip: [0.728, 0.030], lantern: [0.885, 0.420], basket: [0.215, 0.640] },
       reel:    { tip: [0.742, 0.096], lantern: [0.875, 0.420], basket: [0.170, 0.600] },
       triumph: { tip: [0.045, 0.230], lantern: [0.885, 0.440], basket: [0.215, 0.610] },
     }[pose];
@@ -271,6 +271,62 @@ export class Painter {
     return [game.bobber.tx * W, game.bobber.ty * H + Math.sin(this.t * 2.1) * 3.5 + dip];
   }
 
+  // The fishing line as part of the painting, not a vector overlay: warm
+  // translucent moonlit tone (never pure white), thicker at the rod tip
+  // and thinning toward the fish, a soft glow pass under a fine core so
+  // it sits in the haze, and brightness that varies along its length as
+  // it catches lantern and moon light unevenly. Endpoints stay exact:
+  // first sample is the rod tip, last sample is the hook/bobber/lure.
+  paintedLine(x0, y0, cx, cy, x1, y1, opts = {}) {
+    const c = this.ctx;
+    const tension = opts.tension ?? 0;
+    const danger = tension > 0.92;
+    const lantern = opts.lantern ?? [x0, y0];
+    const N = 56;
+    const pt = (k) => {
+      const u = 1 - k;
+      return [u * u * x0 + 2 * u * k * cx + k * k * x1,
+              u * u * y0 + 2 * u * k * cy + k * k * y1];
+    };
+    const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+    c.save();
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    // passes: faint cool shadow under, warm halo, then the fine core
+    const passes = [
+      { w0: 3.4, w1: 1.7, dy: 1.6, alpha: 0.16, col: () => [10, 28, 46] },
+      { w0: 5.2, w1: 2.4, dy: 0, alpha: 0.10, col: () => [255, 216, 152] },
+      { w0: danger ? 2.1 : 1.8, w1: 0.75, dy: 0, alpha: 1, core: true },
+    ];
+    for (const pass of passes) {
+      for (let i = 0; i < N; i++) {
+        const k0 = i / N, k1 = (i + 1) / N, km = (k0 + k1) / 2;
+        const [ax, ay] = pt(k0), [bx, by] = pt(k1);
+        let col, alpha;
+        if (pass.core) {
+          // warm near the lantern-lit tip, cooling to pale moonlight
+          // toward the fish; danger tints it rose without going neon
+          col = mix([255, 224, 168], [198, 222, 238], Math.min(1, km * 1.25));
+          if (danger) col = mix(col, [255, 158, 138], 0.5);
+          const mx = (ax + bx) / 2, my = (ay + by) / 2;
+          const lampD = Math.hypot(mx - lantern[0], my - lantern[1]);
+          const lampBoost = Math.max(0, 1 - lampD / 460) * 0.20;
+          const shimmer = 0.93 + 0.07 * Math.sin(km * 9 - this.t * 1.2);
+          alpha = Math.min(0.82, (0.46 + lampBoost + tension * 0.13) * shimmer);
+        } else {
+          col = pass.col();
+          alpha = pass.alpha * (0.75 + 0.25 * Math.sin(km * Math.PI));
+        }
+        c.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${alpha.toFixed(3)})`;
+        c.lineWidth = pass.w0 + (pass.w1 - pass.w0) * km;
+        c.beginPath();
+        c.moveTo(ax, ay + pass.dy);
+        c.lineTo(bx, by + pass.dy);
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
+
   drawLineAndBobber(game, boat) {
     const c = this.ctx;
     // triumph pose lifts the fish with both hands — no rod in hand, no line
@@ -278,10 +334,8 @@ export class Painter {
     const [tx, ty] = boat.tip;
     if (game.phase === 'snapped') {
       // the broken line recoils and dangles from the tip; the bobber is gone
-      c.strokeStyle = 'rgba(235,245,255,0.8)'; c.lineWidth = 1.6;
-      c.beginPath(); c.moveTo(tx, ty);
-      c.quadraticCurveTo(tx + 46, ty + 60, tx + 18 + Math.sin(this.t * 7) * 8, ty + 118);
-      c.stroke();
+      this.paintedLine(tx, ty, tx + 46, ty + 60,
+        tx + 18 + Math.sin(this.t * 7) * 8, ty + 118, { lantern: boat.lantern });
       return;
     }
     if (game.phase === 'escaped') {
@@ -294,10 +348,8 @@ export class Painter {
       // loose line from the rod tip, the actual tied-on lure dangling
       const swayX = Math.sin(this.t * 1.8) * 12;
       const lx = tx + 20 + swayX, ly = ty + 122;
-      c.strokeStyle = 'rgba(235,245,255,0.75)'; c.lineWidth = 1.6;
-      c.beginPath(); c.moveTo(tx, ty);
-      c.quadraticCurveTo(tx + 32 + swayX, ty + 70, lx, ly);
-      c.stroke();
+      this.paintedLine(tx, ty, tx + 32 + swayX, ty + 70, lx, ly,
+        { lantern: boat.lantern });
       const img = this.lureImages[game.lure];
       if (img && img.complete && img.naturalWidth) {
         const lh = 52, lw = lh * img.naturalWidth / img.naturalHeight;
@@ -313,17 +365,14 @@ export class Painter {
       ? this.hookPos(game) : this.bobberPos(game, boat);
     if (!target) return;
     // The line leaves the rod TIP and ends at the hook in the fish's
-    // mouth (fight) or at the bobber. Taut under tension, a gentle sag
-    // while waiting — never a straight bar, never attached to the shaft.
+    // mouth (fight) or at the bobber. Even at full tension it keeps a
+    // micro catenary — a real line under load still curves a little —
+    // and the sag deepens as tension falls or while waiting.
     const tension = game.phase === 'fight' && game.fight ? game.fight.tension : 0;
-    const sag = game.phase === 'fight' ? (1 - Math.min(1, tension)) * 34
-      : game.phase === 'flying' ? 14 : 46;
-    c.strokeStyle = tension > 0.92 ? 'rgba(255,130,115,0.95)' : 'rgba(238,246,255,0.9)';
-    c.lineWidth = tension > 0.92 ? 2.2 : 1.6;
-    c.beginPath(); c.moveTo(tx, ty);
-    c.quadraticCurveTo((tx + target[0]) / 2, (ty + target[1]) / 2 + sag,
-      target[0], target[1]);
-    c.stroke();
+    const sag = game.phase === 'fight' ? 12 + (1 - Math.min(1, tension)) * 32
+      : game.phase === 'flying' ? 30 : 70;
+    this.paintedLine(tx, ty, (tx + target[0]) / 2, (ty + target[1]) / 2 + sag,
+      target[0], target[1], { tension, lantern: boat.lantern });
     if (game.phase !== 'fight') {
       const [x, y] = target;
       if (game.phase !== 'flying') {
@@ -371,20 +420,29 @@ export class Painter {
   drawChargeArc(game, boat) {
     const c = this.ctx;
     const [tx, ty] = boat.tip;
-    // dotted trajectory preview toward the zones
+    // dotted trajectory preview toward the zones: soft lantern-lit motes
+    // with a halo, not hard UI dots pasted over the painting
     const power = game.charge;
     const endX = (0.40 + power * 0.44) * W, endY = (0.585 + power * 0.20) * H;
-    c.fillStyle = 'rgba(255,226,150,0.9)';
     for (let i = 1; i <= 14; i++) {
       const k = i / 14;
       const x = tx + (endX - tx) * k;
       const y = ty + (endY - ty) * k - Math.sin(k * Math.PI) * 190;
-      c.globalAlpha = 0.45 + k * 0.55;
-      c.beginPath(); c.arc(x, y, 4.2, 0, 7); c.fill();
+      const r = 2.2 + k * 2.0;
+      const glow = c.createRadialGradient(x, y, 0, x, y, r * 3.2);
+      glow.addColorStop(0, `rgba(255,232,175,${0.62 + k * 0.30})`);
+      glow.addColorStop(0.45, `rgba(255,214,140,${0.22 + k * 0.12})`);
+      glow.addColorStop(1, 'rgba(255,214,140,0)');
+      c.fillStyle = glow;
+      c.beginPath(); c.arc(x, y, r * 3.2, 0, 7); c.fill();
     }
-    c.globalAlpha = 1;
-    c.strokeStyle = 'rgba(255,226,150,0.8)'; c.lineWidth = 2.4;
-    c.beginPath(); c.ellipse(endX, endY, 30 + Math.sin(this.t * 6) * 5, 10, 0, 0, 7); c.stroke();
+    // landing ripple: two soft translucent rings, like disturbed water
+    for (const [rx, ry, a, lw] of [[34, 11, 0.34, 3.2], [27, 8.5, 0.55, 1.7]]) {
+      c.strokeStyle = `rgba(255,226,160,${a})`; c.lineWidth = lw;
+      c.beginPath();
+      c.ellipse(endX, endY, rx + Math.sin(this.t * 6) * 4, ry, 0, 0, 7);
+      c.stroke();
+    }
   }
 
   fightFishPos(game) {
@@ -481,16 +539,17 @@ export class Painter {
     if (hooked) this.drawHook(...(hookAt ?? [x - w * 0.47, y]));
   }
   drawHook(x, y) {
-    // a small steel hook whose shank meets the line end in the mouth
+    // a small steel hook whose shank meets the line end in the mouth,
+    // moonlit steel rather than flat white
     const c = this.ctx;
-    c.strokeStyle = '#dfe9f0'; c.lineWidth = 2.6; c.lineCap = 'round';
+    c.strokeStyle = 'rgba(198,216,228,0.92)'; c.lineWidth = 2.4; c.lineCap = 'round';
     c.beginPath();
     c.moveTo(x, y - 3);
     c.quadraticCurveTo(x + 2, y + 8, x - 6, y + 9);
     c.quadraticCurveTo(x - 12, y + 9, x - 11, y + 1);
     c.stroke();
-    c.fillStyle = '#dfe9f0';
-    c.beginPath(); c.arc(x, y - 4, 2.6, 0, 7); c.fill();
+    c.fillStyle = 'rgba(220,234,244,0.95)';
+    c.beginPath(); c.arc(x, y - 4, 2.4, 0, 7); c.fill();
   }
 
   drawParticles(dt) {
