@@ -6,6 +6,26 @@ import { WATERS } from './data.js';
 export const W = 1280, H = 720;
 const WATER_Y = 512;
 
+// Mouth point of every fish illustration, as a fraction of its image
+// (measured from the artwork), so the hook and line end exactly in the
+// mouth for all 60 species, at any size or tilt.
+export const MOUTHS = {
+  0:[.024,.638],1:[.012,.465],2:[.013,.85],3:[.084,.606],4:[.039,.652],5:[.069,.743],
+  6:[.045,.62],7:[.039,.607],8:[.041,.598],9:[.043,.556],10:[.047,.559],11:[.06,.609],
+  12:[.011,.838],13:[.015,.665],14:[.028,.632],15:[.023,.605],16:[.043,.563],17:[.05,.635],
+  18:[.025,.546],19:[.014,.549],20:[.015,.669],21:[.047,.549],22:[.028,.505],23:[.035,.582],
+  24:[.026,.531],25:[.035,.559],26:[.025,.496],27:[.018,.5],28:[.017,.599],29:[.028,.491],
+  30:[.058,.748],31:[.055,.546],32:[.026,.505],33:[.025,.755],34:[.065,.579],35:[.069,.61],
+  36:[.025,.544],37:[.047,.529],38:[.0,.569],39:[.05,.528],40:[.034,.532],41:[.072,.5],
+  42:[.026,.569],43:[.029,.514],44:[.081,.621],45:[.025,.539],46:[.031,.747],47:[.009,.566],
+  48:[.028,.557],49:[.069,.546],50:[.14,.13],51:[.62,.14],52:[.10,.08],53:[.15,.10],
+  54:[.08,.13],55:[.33,.083],56:[.019,.652],57:[.069,.438],58:[.076,.534],59:[.032,.518],
+};
+export function fishArtSrc(fish) {
+  return fish.sprite ? `assets/sprites/fish-${fish.sprite}.webp`
+    : `assets/sprites/fish/${fish.id}.webp`;
+}
+
 export class Painter {
   constructor(canvas) {
     this.cv = canvas; this.ctx = canvas.getContext('2d');
@@ -17,6 +37,21 @@ export class Painter {
       const img = new Image();
       img.src = `assets/sprites/${n}.webp`;
       this.images[n] = img;
+    }
+    // every one of the 60 species has its own painted illustration, and
+    // every lure too — no procedural placeholder fish anywhere
+    this.fishImages = {};
+    for (let id = 0; id < 60; id++) {
+      if (id >= 50 && id <= 55) continue; // the six legends above
+      const img = new Image();
+      img.src = `assets/sprites/fish/${id}.webp`;
+      this.fishImages[id] = img;
+    }
+    this.lureImages = {};
+    for (let id = 0; id < 18; id++) {
+      const img = new Image();
+      img.src = `assets/sprites/lure/${id}.webp`;
+      this.lureImages[id] = img;
     }
     this.fireflies = Array.from({ length: 42 }, (_, i) => ({
       x: (i * 173) % W, y: 300 + ((i * 97) % 260), p: i * 1.7, s: 0.5 + (i % 5) / 6,
@@ -68,7 +103,12 @@ export class Painter {
     const [pan, zoom] = pans[game.water];
     if (img.complete && img.naturalWidth) {
       const dw = W * zoom, dh = dw * img.naturalHeight / img.naturalWidth;
+      // some waters mirror the valley so each shore reads as its own place
+      const flip = [2, 4, 5].includes(game.water);
+      c.save();
+      if (flip) { c.translate(W, 0); c.scale(-1, 1); }
       c.drawImage(img, -pan * (dw - W), Math.min(0, WATER_Y + 90 - dh), dw, dh);
+      c.restore();
     } else {
       const g = c.createLinearGradient(0, 0, 0, H);
       g.addColorStop(0, water.sky); g.addColorStop(1, '#0a2036');
@@ -81,7 +121,7 @@ export class Painter {
     if (game.clock > 0.86) {
       c.fillStyle = `rgba(255,150,80,${(game.clock - 0.86) * 1.6})`; c.fillRect(0, 0, W, WATER_Y);
     }
-    for (const s of this.stars) {
+    for (const s of game.weather === 'rain' ? [] : this.stars) {
       c.globalAlpha = 0.35 + 0.4 * Math.abs(Math.sin(this.t * 0.8 + s.p));
       c.fillStyle = '#eaf2ff';
       c.beginPath(); c.arc(s.x, s.y, s.r, 0, 7); c.fill();
@@ -118,8 +158,8 @@ export class Painter {
       c.quadraticCurveTo(x + len / 2, y - 3.5, x + len, y);
       c.stroke();
     }
-    // fireflies over the reeds
-    for (const f of this.fireflies) {
+    // fireflies over the reeds (they shelter when it rains)
+    for (const f of game.weather === 'rain' ? [] : this.fireflies) {
       const x = f.x + Math.sin(this.t * f.s + f.p) * 26;
       const y = f.y + Math.cos(this.t * f.s * 0.8 + f.p) * 15;
       const a = Math.max(0, Math.sin(this.t * 1.4 + f.p * 3));
@@ -147,9 +187,9 @@ export class Painter {
       : 'cast';
     const img = this.images['plate-' + pose];
     const anchors = {
-      cast:    { tip: [0.630, 0.015], lantern: [0.885, 0.420], basket: [0.205, 0.640] },
-      reel:    { tip: [0.685, 0.085], lantern: [0.875, 0.420], basket: [0.140, 0.600] },
-      triumph: { tip: [0.045, 0.230], lantern: [0.885, 0.440], basket: [0.200, 0.610] },
+      cast:    { tip: [0.745, 0.042], lantern: [0.885, 0.420], basket: [0.215, 0.640] },
+      reel:    { tip: [0.742, 0.096], lantern: [0.875, 0.420], basket: [0.170, 0.600] },
+      triumph: { tip: [0.045, 0.230], lantern: [0.885, 0.440], basket: [0.215, 0.610] },
     }[pose];
     const bob = Math.sin(this.t * 1.15) * 4;
     const sway = Math.sin(this.t * 0.9) * 0.008;
@@ -195,10 +235,12 @@ export class Painter {
       c.beginPath(); c.arc(lx, ly, 170 * flicker, 0, 7); c.fill();
       if (game.basket.length) {
         const [kx, ky] = [left + anchors.basket[0] * pw, top + anchors.basket[1] * ph];
-        c.fillStyle = 'rgba(10,24,38,0.72)';
-        c.beginPath(); c.ellipse(kx, ky - 34, 26, 15, 0, 0, 7); c.fill();
-        c.fillStyle = '#ffd98a'; c.font = 'bold 17px Georgia, serif'; c.textAlign = 'center';
-        c.fillText(`\u00d7${game.basket.length}`, kx, ky - 28);
+        // a small tally tag tied on the basket rim itself
+        c.fillStyle = 'rgba(10,24,38,0.82)';
+        c.beginPath(); c.ellipse(kx, ky - 8, 30, 14, 0, 0, 7); c.fill();
+        c.strokeStyle = 'rgba(255,205,130,0.65)'; c.lineWidth = 1.4; c.stroke();
+        c.fillStyle = '#ffd98a'; c.font = 'bold 15px Georgia, serif'; c.textAlign = 'center';
+        c.fillText(`${game.basket.length} in basket`, kx, ky - 3);
       }
       c.restore();
     }
@@ -231,34 +273,56 @@ export class Painter {
 
   drawLineAndBobber(game, boat) {
     const c = this.ctx;
-    // triumph pose lifts the fish with both hands — no rod, no loose line
+    // triumph pose lifts the fish with both hands — no rod in hand, no line
     if (game.screen === 'catch') return;
+    const [tx, ty] = boat.tip;
+    if (game.phase === 'snapped') {
+      // the broken line recoils and dangles from the tip; the bobber is gone
+      c.strokeStyle = 'rgba(235,245,255,0.8)'; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(tx, ty);
+      c.quadraticCurveTo(tx + 46, ty + 60, tx + 18 + Math.sin(this.t * 7) * 8, ty + 118);
+      c.stroke();
+      return;
+    }
+    if (game.phase === 'escaped') {
+      // the fish shook the hook: bobber floats free, no line to the rod
+      const pos = this.bobberPos(game, boat);
+      if (pos) this.drawBobber(pos[0], pos[1], false);
+      return;
+    }
     if (game.phase === 'aim' || game.phase === 'charging') {
-      // loose line from the rod tip, lure dangling and glinting
-      const [tx, ty] = boat.tip;
-      const swayX = Math.sin(this.t * 1.8) * 14;
+      // loose line from the rod tip, the actual tied-on lure dangling
+      const swayX = Math.sin(this.t * 1.8) * 12;
+      const lx = tx + 20 + swayX, ly = ty + 122;
       c.strokeStyle = 'rgba(235,245,255,0.75)'; c.lineWidth = 1.6;
       c.beginPath(); c.moveTo(tx, ty);
-      c.quadraticCurveTo(tx + 34 + swayX, ty + 74, tx + 22 + swayX, ty + 128);
+      c.quadraticCurveTo(tx + 32 + swayX, ty + 70, lx, ly);
       c.stroke();
-      const lureColors = { bug: '#a8d95a', shiny: '#e8f2f8', meat: '#e86a6a', glow: '#7ef2d9' };
-      c.fillStyle = lureColors[game.lureDef().kind];
-      c.shadowColor = c.fillStyle; c.shadowBlur = 12;
-      c.beginPath(); c.ellipse(tx + 22 + swayX, ty + 134, 6, 10, 0.5, 0, 7); c.fill();
-      c.shadowBlur = 0;
+      const img = this.lureImages[game.lure];
+      if (img && img.complete && img.naturalWidth) {
+        const lh = 52, lw = lh * img.naturalWidth / img.naturalHeight;
+        c.save(); c.translate(lx, ly); c.rotate(Math.sin(this.t * 1.8) * 0.16);
+        c.shadowColor = 'rgba(255,220,150,0.55)'; c.shadowBlur = 10;
+        c.drawImage(img, -lw / 2, -4, lw, lh);
+        c.restore(); c.shadowBlur = 0;
+      }
       if (game.phase === 'charging') this.drawChargeArc(game, boat);
       return;
     }
     const target = game.phase === 'fight' && game.fight
       ? this.hookPos(game) : this.bobberPos(game, boat);
     if (!target) return;
-    const [tx, ty] = boat.tip;
-    const tension = game.phase === 'fight' && game.fight ? game.fight.tension : 0.15;
-    const sag = 90 * (1 - Math.min(1, tension)) + 6;
-    c.strokeStyle = tension > 0.85 ? 'rgba(255,120,110,0.95)' : 'rgba(235,245,255,0.88)';
-    c.lineWidth = tension > 0.85 ? 2.4 : 1.7;
+    // The line leaves the rod TIP and ends at the hook in the fish's
+    // mouth (fight) or at the bobber. Taut under tension, a gentle sag
+    // while waiting — never a straight bar, never attached to the shaft.
+    const tension = game.phase === 'fight' && game.fight ? game.fight.tension : 0;
+    const sag = game.phase === 'fight' ? (1 - Math.min(1, tension)) * 34
+      : game.phase === 'flying' ? 14 : 46;
+    c.strokeStyle = tension > 0.92 ? 'rgba(255,130,115,0.95)' : 'rgba(238,246,255,0.9)';
+    c.lineWidth = tension > 0.92 ? 2.2 : 1.6;
     c.beginPath(); c.moveTo(tx, ty);
-    c.quadraticCurveTo((tx + target[0]) / 2, Math.max(ty, target[1]) + sag - 60, target[0], target[1]);
+    c.quadraticCurveTo((tx + target[0]) / 2, (ty + target[1]) / 2 + sag,
+      target[0], target[1]);
     c.stroke();
     if (game.phase !== 'fight') {
       const [x, y] = target;
@@ -267,24 +331,40 @@ export class Painter {
         for (let i = 0; i < 3; i++) {
           const r = 14 + ((this.t * 26 + i * 17) % 48);
           c.globalAlpha = 0.55 - r / 130;
-          c.beginPath(); c.ellipse(x, y + 6, r, r * 0.30, 0, 0, 7); c.stroke();
+          c.beginPath(); c.ellipse(x, y + 7, r, r * 0.30, 0, 0, 7); c.stroke();
         }
         c.globalAlpha = 1;
       }
-      // red-and-white bobber
-      c.fillStyle = '#f4f0e6';
-      c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill();
-      c.fillStyle = '#d93a2a';
-      c.beginPath(); c.arc(x, y, 9, Math.PI, 0); c.fill();
-      c.fillStyle = '#2a2a2a'; c.fillRect(x - 1.4, y - 17, 2.8, 9);
-      if (game.phase === 'bite') {
-        const pop = 1 + Math.sin(this.t * 18) * 0.12;
-        c.save(); c.translate(x + 26, y - 52); c.scale(pop, pop);
-        c.font = '900 54px Georgia, serif'; c.textAlign = 'center';
-        c.lineWidth = 8; c.strokeStyle = '#5c1408';
-        c.strokeText('!', 0, 0); c.fillStyle = '#ffd257'; c.fillText('!', 0, 0);
-        c.restore();
-      }
+      this.drawBobber(x, y, game.phase === 'bite');
+    }
+  }
+
+  // a painted bobber: glossy red-and-white float sitting IN the water,
+  // stem up, with its own reflection — not a flat circle on the surface
+  drawBobber(x, y, bite) {
+    const c = this.ctx;
+    c.fillStyle = 'rgba(200,230,245,0.20)';
+    c.beginPath(); c.ellipse(x, y + 11, 13, 4, 0, 0, 7); c.fill();
+    const g = c.createRadialGradient(x - 3, y - 4, 1, x, y, 11);
+    g.addColorStop(0, '#fffaf0'); g.addColorStop(0.55, '#f0e4cc'); g.addColorStop(1, '#b8a888');
+    c.fillStyle = g;
+    c.beginPath(); c.arc(x, y, 9.5, 0, 7); c.fill();
+    const rg = c.createRadialGradient(x - 3, y - 6, 1, x, y - 2, 11);
+    rg.addColorStop(0, '#ff8a70'); rg.addColorStop(0.6, '#d93a2a'); rg.addColorStop(1, '#8f1f14');
+    c.fillStyle = rg;
+    c.beginPath(); c.arc(x, y, 9.5, Math.PI * 1.02, Math.PI * 1.98); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(60,30,20,0.55)'; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(x - 9.5, y); c.lineTo(x + 9.5, y); c.stroke();
+    c.fillStyle = '#3a2a1a'; c.fillRect(x - 1.3, y - 19, 2.6, 11);
+    c.fillStyle = '#ffd257';
+    c.beginPath(); c.arc(x, y - 20, 3.4, 0, 7); c.fill();
+    if (bite) {
+      const pop = 1 + Math.sin(this.t * 18) * 0.12;
+      c.save(); c.translate(x + 24, y - 46); c.scale(pop, pop);
+      c.font = '900 50px Georgia, serif'; c.textAlign = 'center';
+      c.lineWidth = 8; c.strokeStyle = '#5c1408';
+      c.strokeText('!', 0, 0); c.fillStyle = '#ffd257'; c.fillText('!', 0, 0);
+      c.restore();
     }
   }
 
@@ -293,14 +373,14 @@ export class Painter {
     const [tx, ty] = boat.tip;
     // dotted trajectory preview toward the zones
     const power = game.charge;
-    const endX = (0.42 + power * 0.5) * W, endY = (0.60 + power * 0.24) * H;
+    const endX = (0.40 + power * 0.44) * W, endY = (0.585 + power * 0.20) * H;
     c.fillStyle = 'rgba(255,226,150,0.9)';
     for (let i = 1; i <= 14; i++) {
       const k = i / 14;
       const x = tx + (endX - tx) * k;
       const y = ty + (endY - ty) * k - Math.sin(k * Math.PI) * 190;
-      c.globalAlpha = 0.25 + k * 0.65;
-      c.beginPath(); c.arc(x, y, 3.2, 0, 7); c.fill();
+      c.globalAlpha = 0.45 + k * 0.55;
+      c.beginPath(); c.arc(x, y, 4.2, 0, 7); c.fill();
     }
     c.globalAlpha = 1;
     c.strokeStyle = 'rgba(255,226,150,0.8)'; c.lineWidth = 2.4;
@@ -309,9 +389,11 @@ export class Painter {
 
   fightFishPos(game) {
     const f = game.fight;
-    const x = 470 + (f.distance / 85) * 700 + Math.sin(this.t * 2.6) * 12 * f.direction;
+    // the fish stays in open water right of the boat: never inside the
+    // hull, never under the fight panel, however much line is out
+    const x = 575 + (f.distance / 85) * 500 + Math.sin(this.t * 2.6) * 10 * f.direction;
     const leapK = f.leap > 0 ? Math.sin((0.85 - f.leap) / 0.85 * Math.PI) : 0;
-    const y = WATER_Y + 66 + (f.distance / 85) * 60 - leapK * (118 + f.fish.rarity * 26)
+    const y = WATER_Y + 62 + (f.distance / 85) * 46 - leapK * (104 + f.fish.rarity * 22)
       + Math.sin(this.t * 3.1) * 5;
     return [x, y, leapK];
   }
@@ -320,16 +402,27 @@ export class Painter {
   fightGeom(game) {
     const f = game.fight;
     const [x, y, leapK] = this.fightFishPos(game);
-    const size = Math.min(268, 92 + f.kg * 13 + f.fish.rarity * 27);
+    const size = Math.min(212, 80 + f.kg * 10 + f.fish.rarity * 20);
     const tilt = -0.5 + leapK * 0.9 + Math.sin(this.t * 11) * 0.14 * (0.4 + f.tension);
     return { x, y, leapK, size, tilt };
   }
 
-  // where the hook sits in the fish's mouth, in world space
+  // drawn size of a fish illustration at a given fight size
+  fishDrawSize(fish, size) {
+    const img = fish.sprite ? this.images['fish-' + fish.sprite] : this.fishImages[fish.id];
+    const aspect = img && img.naturalWidth ? img.naturalWidth / img.naturalHeight : 1.6;
+    if (fish.sprite) { const h = size * 1.28; return [h * aspect, h]; }
+    const w = size * 1.62; return [w, w / aspect];
+  }
+
+  // where the hook sits in the fish's mouth, in world space: the mouth
+  // point measured from that species' own illustration, rotated by tilt
   hookPos(game) {
     const { x, y, size, tilt } = this.fightGeom(game);
-    const [hx, hy] = game.fight.fish.sprite
-      ? [0, -size * 0.52] : [-size * 0.42, -size * 0.10];
+    const fish = game.fight.fish;
+    const [w, h] = this.fishDrawSize(fish, size);
+    const [mx, my] = MOUTHS[fish.id] || [0.03, 0.55];
+    const hx = (mx - 0.5) * w, hy = (my - 0.5) * h;
     const cos = Math.cos(tilt), sin = Math.sin(tilt);
     return [x + hx * cos - hy * sin, y + hx * sin + hy * cos];
   }
@@ -339,7 +432,7 @@ export class Painter {
     const c = this.ctx, f = game.fight;
     const { x, y, leapK, size, tilt } = this.fightGeom(game);
     // wake + foam ring at the surface under the fish
-    const surfY = WATER_Y + 66 + (f.distance / 85) * 60;
+    const surfY = WATER_Y + 62 + (f.distance / 85) * 46;
     c.strokeStyle = 'rgba(200,238,250,0.65)'; c.lineWidth = 2.6;
     for (let i = 0; i < 3; i++) {
       const r = 30 + ((this.t * 60 + i * 26) % 74);
@@ -348,37 +441,56 @@ export class Painter {
     }
     c.globalAlpha = 1;
     if (leapK > 0.04 && Math.random() < 0.55) this.splash(x, surfY + 14, 3, 0.8);
+    // shadow on the water under the fish, then the fish itself
+    c.fillStyle = 'rgba(3,14,26,0.42)';
+    c.beginPath(); c.ellipse(x, surfY + 30, size * 0.72, 15, 0, 0, 7); c.fill();
     this.drawFish(f.fish, x, y, size, tilt, true, this.hookPos(game));
+    if (leapK < 0.65) {
+      // not fully airborne: the lower body is under the surface, so wash
+      // translucent water over everything below the waterline
+      const wg = c.createLinearGradient(0, surfY + 6, 0, surfY + 120);
+      wg.addColorStop(0, 'rgba(24,70,104,0.18)');
+      wg.addColorStop(1, 'rgba(10,40,68,0.62)');
+      c.fillStyle = wg;
+      c.fillRect(x - size * 1.05, surfY + 6, size * 2.1, 130);
+    }
     if (f.surge > 0) {
       c.font = '900 25px Georgia, serif'; c.textAlign = 'center';
       c.lineWidth = 6; c.strokeStyle = 'rgba(60,10,4,0.9)';
       const label = f.direction < 0 ? '◀ SURGE!' : 'SURGE! ▶';
-      c.strokeText(label, x, y - size * 0.62);
-      c.fillStyle = '#ff9a7a'; c.fillText(label, x, y - size * 0.62);
+      c.strokeText(label, x + size * 0.18, y - size * 0.86);
+      c.fillStyle = '#ff9a7a'; c.fillText(label, x + size * 0.18, y - size * 0.86);
     }
   }
 
-  // one fish, painted: sprite for the six legends, procedural for the rest
+  // one fish, painted: every species has its own detailed illustration
   drawFish(fish, x, y, size, tilt = 0, hooked = false, hookAt = null) {
     const c = this.ctx;
+    const img = fish.sprite ? this.images['fish-' + fish.sprite] : this.fishImages[fish.id];
+    const [w, h] = this.fishDrawSize(fish, size);
     c.save(); c.translate(x, y); c.rotate(tilt);
-    if (fish.sprite && this.images['fish-' + fish.sprite].complete) {
-      const img = this.images['fish-' + fish.sprite];
-      const h = size * 1.28, w = h * img.naturalWidth / img.naturalHeight;
-      c.shadowColor = 'rgba(255,210,110,0.45)'; c.shadowBlur = 26;
+    if (img && img.complete && img.naturalWidth) {
+      if (fish.rarity >= 2) {
+        c.shadowColor = 'rgba(255,210,110,0.45)'; c.shadowBlur = 24;
+      }
       c.drawImage(img, -w / 2, -h / 2, w, h);
-      c.restore();
-      if (hooked) this.drawHook(...(hookAt ?? [x, y - size * 0.52]));
-      return;
+    } else {
+      paintProceduralFish(c, fish, size, this.t); // only while art loads
     }
-    paintProceduralFish(c, fish, size, this.t);
     c.restore();
-    if (hooked) this.drawHook(...(hookAt ?? [x - size * 0.42, y - size * 0.1]));
+    if (hooked) this.drawHook(...(hookAt ?? [x - w * 0.47, y]));
   }
   drawHook(x, y) {
+    // a small steel hook whose shank meets the line end in the mouth
     const c = this.ctx;
-    c.strokeStyle = '#e8eef2'; c.lineWidth = 3;
-    c.beginPath(); c.arc(x, y, 9, Math.PI * 0.9, Math.PI * 2.25); c.stroke();
+    c.strokeStyle = '#dfe9f0'; c.lineWidth = 2.6; c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(x, y - 3);
+    c.quadraticCurveTo(x + 2, y + 8, x - 6, y + 9);
+    c.quadraticCurveTo(x - 12, y + 9, x - 11, y + 1);
+    c.stroke();
+    c.fillStyle = '#dfe9f0';
+    c.beginPath(); c.arc(x, y - 4, 2.6, 0, 7); c.fill();
   }
 
   drawParticles(dt) {
@@ -400,12 +512,12 @@ export class Painter {
   drawWeather(game) {
     const c = this.ctx;
     if (game.weather === 'rain') {
-      c.strokeStyle = 'rgba(180,220,250,0.4)'; c.lineWidth = 1.6;
+      c.strokeStyle = 'rgba(180,220,250,0.26)'; c.lineWidth = 1.2;
       c.beginPath();
-      for (let i = 0; i < 130; i++) {
-        const x = ((i * 173 + this.t * 340) % (W + 120)) - 60;
-        const y = ((i * 271 + this.t * 760) % H);
-        c.moveTo(x, y); c.lineTo(x - 7, y + 26);
+      for (let i = 0; i < 95; i++) {
+        const x = ((i * 173 + this.t * 300) % (W + 120)) - 60;
+        const y = ((i * 271 + this.t * 680) % H);
+        c.moveTo(x, y); c.lineTo(x - 5, y + 17);
       }
       c.stroke();
       if (Math.random() < 0.5) {

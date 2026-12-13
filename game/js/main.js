@@ -19,7 +19,9 @@ const actions = {
   closePanel() {
     if (game.screen === 'catch' || game.screen === 'log' || game.screen === 'shop'
       || game.screen === 'help' || game.screen === 'pause') {
-      game.screen = 'play'; syncScreen(true);
+      game.screen = 'play';
+      if (game.pendingDawn) { game.pendingDawn = false; game.endDay(); }
+      syncScreen(true);
     }
   },
   sell() {
@@ -29,7 +31,8 @@ const actions = {
   },
   buyLure(id) {
     const r = game.buyLure(id);
-    if (r === 'denied') { sfx.denied(); ui.toast('Not enough coins — sell some fish first'); }
+    if (r === 'busy') { sfx.denied(); ui.toast('Not while a fish is on — land it first'); }
+    else if (r === 'denied') { sfx.denied(); ui.toast('Not enough coins — sell some fish first'); }
     else { sfx.buy(); ui.toast(`🪝 ${LURES[id].name} tied on`); }
     ui.showLogShop('shop'); ui.refreshHud();
   },
@@ -41,6 +44,7 @@ const actions = {
   },
   travel(id) {
     const r = game.travelTo(id);
+    if (r === 'busy') { sfx.denied(); ui.toast('Not while a fish is on — land it first'); return; }
     if (r === 'denied') { sfx.denied(); ui.toast(`Row to ${WATERS[id].name} costs ${WATERS[id].unlock} coins`); return; }
     sfx.page(); game.screen = 'play'; syncScreen(true);
     ui.toast(`🛶 ${WATERS[id].name}`);
@@ -75,7 +79,7 @@ function drainEvents() {
     if (e.type === 'nibble' && bob) painter.splash(bob[0], bob[1], 6, 0.45);
     if (e.type === 'leap' && game.fight) {
       const [x, y] = painter.fightFishPos(game);
-      painter.splash(x, y + 120, 34, 1.25);
+      painter.splash(x, 512 + 78, 34, 1.25);
     }
     if (e.type === 'land') {
       painter.splash(470, 585, 40, 1.3);
@@ -167,14 +171,23 @@ let clickTimer = 0;
 function stageShot(name) {
   game.screen = 'play';
   game.day = 4; game.clock = 0.62; game.coins = 486;
-  game.catchCount = 17; game.dayCatch = 6; game.dayKg = 11.4; game.dayValue = 612;
-  game.lifetimeValue = 2380; game.water = 1;
+  game.water = 1;
   game.unlockedWaters = new Set([0, 1, 2, 3]);
   game.ownedLures = new Set([0, 1, 4, 5, 8, 12]); game.lure = 12;
   game.ownedGear = new Set(['rod1', 'rod2', 'line1', 'line2', 'lamp1', 'lamp2']);
   game.rod = 'rod2'; game.line = 'line2'; game.lamp = 'lamp2';
   for (let i = 0; i < 23; i++) game.log.set(FISH[i * 2].id, { count: 1 + (i % 4), bestKg: 0.4 + i * 0.13 });
-  game.basket = [2, 9, 14, 21, 33, 41].map((i) => ({ fish: FISH[i], kg: 0.8 + i / 30, value: 38 + i * 3 }));
+  // today's basket: six fish, exactly one Rare (quest progress 1 of 2),
+  // and every counter derived from it so the numbers agree everywhere
+  game.basket = [2, 9, 14, 21, 26, 33].map((i) => {
+    const kg = 0.8 + i / 30;
+    return { fish: FISH[i], kg, value: game.valueOf(FISH[i], kg) };
+  });
+  game.dayCatch = game.basket.length;
+  game.dayKg = game.basket.reduce((a, b) => a + b.kg, 0);
+  game.dayValue = game.basket.reduce((a, b) => a + b.value, 0);
+  game.catchCount = 11 + game.dayCatch;
+  game.lifetimeValue = 1468 + game.dayValue;
   game.quest = { text: 'Catch 2 Rare or better', kind: 'rare', goal: 2, reward: 120 };
   game.questProgress = 1; game.questDone = false;
   if (name === 'fight') {
@@ -186,9 +199,13 @@ function stageShot(name) {
     game.message = 'The Golden Veil Koi leaps! Ease off — tension in the red!';
   } else if (name === 'catch') {
     const koi = FISH.find((f) => f.sprite === 'koi');
-    game.catchCount = 18;
+    const value = game.valueOf(koi, 6.84);
     game.log.set(koi.id, { count: 1, bestKg: 6.84 });
-    game.lastCatch = { fish: koi, kg: 6.84, value: 912, isNew: true, isRecord: false, perfect: true };
+    game.basket.push({ fish: koi, kg: 6.84, value });
+    game.catchCount++; game.dayCatch++; game.dayKg += 6.84;
+    game.dayValue += value; game.lifetimeValue += value;
+    game.questProgress = 2; game.questDone = true; game.coins += 120; // quest reward paid
+    game.lastCatch = { fish: koi, kg: 6.84, value, isNew: true, isRecord: false, perfect: true };
     game.screen = 'catch'; game.phase = 'aim';
   } else if (name === 'logshop') {
     for (let i = 23; i < 31; i++) game.log.set(FISH[i].id, { count: 2, bestKg: 1.1 });
@@ -196,7 +213,7 @@ function stageShot(name) {
   } else if (name === 'rain') {
     game.weather = 'rain'; game.water = 3; game.clock = 0.44;
     game.phase = 'bite'; game.biteWindow = 0.8;
-    game.bobber = { x: 0.3, y: 0.52, tx: 0.86, ty: 0.80 };
+    game.bobber = { x: 0.3, y: 0.52, tx: 0.79, ty: 0.76 };
     game.zone = 3; game.castPower = 0.88;
     game.message = 'BITE in the deep channel! Rain wakes the rare ones — strike!';
   }
@@ -233,7 +250,7 @@ function frame(now) {
   }
   if (shot === 'fight' && Math.random() < 0.7) {
     const [x, y] = painter.fightFishPos(game);
-    painter.splash(x, y + 150, 4, 1.1);
+    painter.splash(x, 512 + 84, 4, 1.1);
     painter.sparkle(x, y, 1);
   }
   drainEvents();

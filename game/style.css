@@ -128,14 +128,18 @@ kbd { background: #0a1a2c; border: 1px solid #4a6a8a; border-bottom-width: 3px;
 #loggrid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
 .logcell { background: rgba(10,26,44,.75); border: 1px solid rgba(140,180,220,.28);
   border-radius: 8px; padding: 2px 2px 0; text-align: center; }
-.logcell canvas { width: 100%; height: 23px; display: block; }
+.logcell img.logfish { width: 100%; height: 29px; object-fit: contain; display: block; }
 .logcell .n { font-size: 9px; color: #cfe2f2; line-height: 1.12; height: 21px; overflow: hidden; }
 .logcell.unknown .n { color: #5a748c; }
-.logcell.unknown canvas { filter: brightness(0) opacity(.55); }
+.logcell.unknown img.logfish { filter: brightness(0) opacity(.55); }
 .shopitem { display: flex; justify-content: space-between; align-items: center; gap: 10px;
   padding: 6.5px 10px; border-radius: 10px; margin-bottom: 5px;
   background: rgba(10,26,44,.7); border: 1px solid rgba(140,180,220,.22); font-size: 15.5px; }
 .shopitem .note { color: #9db8cc; font-size: 13px; }
+.shopitem .grow { flex: 1; }
+.shopitem img.lureimg { width: 40px; height: 40px; object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(0,0,0,.55)); }
+.shophead { color: #ffd98a; letter-spacing: .14em; font-size: 13px; margin: 12px 2px 7px; }
 .shopitem button { background: linear-gradient(180deg,#b8622a,#7a3c14); color: #fff3d9;
   border: 1.5px solid #ffcf8a; border-radius: 9px; padding: 5px 13px; font-size: 14.5px;
   cursor: pointer; font-family: inherit; white-space: nowrap; }
@@ -143,8 +147,8 @@ kbd { background: #0a1a2c; border: 1px solid #4a6a8a; border-bottom-width: 3px;
 .shopitem.equipped { border-color: #8fe3c8; }
 .worth { font-size: 18px; color: #ffe9bb; margin: 8px 0; line-height: 1.55; }
 .worth b { color: #ffd257; }
-.scrollbox { max-height: 292px; overflow-y: auto; padding-right: 6px; }
-#logshop { padding: 16px 26px; }
+.scrollbox { max-height: 318px; overflow-y: auto; padding-right: 6px; }
+#logshop { padding: 12px 26px; }
 #logshop h2 { font-size: 27px; margin-bottom: 2px; }
 #logshop .worth { margin: 2px 0 6px; font-size: 17px; }
 #logshop .bigbtn { margin-top: 10px; padding: 10px 36px; font-size: 20px; }
@@ -153,7 +157,7 @@ kbd { background: #0a1a2c; border: 1px solid #4a6a8a; border-bottom-width: 3px;
 .waterrow { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 12px; }
 .waterbtn { flex: 1 1 30%; text-align: left; background: rgba(10,26,44,.75);
   border: 1.5px solid rgba(140,180,220,.35); color: #e8f2fa; border-radius: 12px;
-  padding: 9px 12px; cursor: pointer; font-family: inherit; font-size: 15.5px; }
+  padding: 7px 12px; cursor: pointer; font-family: inherit; font-size: 15.5px; }
 .waterbtn .note { display: block; color: #9db8cc; font-size: 12.5px; margin-top: 2px; }
 .waterbtn.here { border-color: #ffd257; background: rgba(80,54,16,.55); }
 .waterbtn:disabled { opacity: .55; cursor: default; }

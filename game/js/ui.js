@@ -1,7 +1,7 @@
 // MOONLIT TACKLE interface: HUD, catch card, log book + lantern shop,
 // waters, day-end and festival panels. DOM over the painted canvas.
 import { FISH, WATERS, LURES, GEAR, RARITIES, FESTIVAL_GOAL } from './data.js';
-import { paintProceduralFish } from './art.js';
+import { fishArtSrc } from './art.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -23,7 +23,7 @@ export class Ui {
     $('catchcount').textContent = g.catchCount;
     $('coins').textContent = g.coins;
     $('daylabel').textContent = g.day <= 7 ? `Day ${g.day} of 7` : `Day ${g.day} · endless`;
-    $('weatherlabel').textContent = '· ' + { clear: 'clear night', rain: '🌧 rain — rare fish rise', mist: 'mist on the water' }[g.weather]
+    $('weatherlabel').textContent = '· ' + { clear: 'clear night', rain: 'rain', mist: 'mist' }[g.weather]
       + ' · ' + WATERS[g.water].name;
     $('clockmoon').style.left = `${Math.min(1, g.clock) * 100}%`;
     $('festivallabel').textContent =
@@ -58,7 +58,7 @@ export class Ui {
       : g.phase === 'charging' ? 'RELEASE!'
       : '🎣 HOLD TO CAST';
     cast.disabled = g.screen !== 'play' || g.phase === 'waiting' || g.phase === 'flying';
-    $('lurebtn').innerHTML = `🪝 ${esc(g.lureDef().name)} <span class="key">1–9</span>`;
+    $('lurebtn').innerHTML = `${esc(g.lureDef().name)} <span class="key">1–9</span>`;
   }
 
   show(html) {
@@ -114,18 +114,15 @@ export class Ui {
     const glow = ctx.createRadialGradient(220, 115, 10, 220, 115, 210);
     glow.addColorStop(0, 'rgba(255,214,130,0.35)'); glow.addColorStop(1, 'rgba(255,214,130,0)');
     ctx.fillStyle = glow; ctx.fillRect(0, 0, 440, 230);
-    if (c.fish.sprite) {
-      const img = new Image();
-      img.onload = () => {
-        const h = 216, w = h * img.naturalWidth / img.naturalHeight;
-        ctx.drawImage(img, 220 - w / 2, 115 - h / 2, w, h);
-      };
-      img.src = `assets/sprites/fish-${c.fish.sprite}.webp`;
-    } else {
-      ctx.save(); ctx.translate(220, 115); ctx.rotate(-0.12);
-      paintProceduralFish(ctx, c.fish, 300, 1.3);
-      ctx.restore();
-    }
+    const img = new Image();
+    img.onload = () => {
+      // a heavier fish is drawn bigger on the card, as it was in the water
+      const maxH = 118 + Math.min(104, c.kg * 15);
+      const scale = Math.min(410 / img.naturalWidth, maxH / img.naturalHeight);
+      const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+      ctx.drawImage(img, 220 - w / 2, 115 - h / 2, w, h);
+    };
+    img.src = fishArtSrc(c.fish);
     $('keepbtn').onclick = () => this.actions.closePanel();
   }
 
@@ -136,38 +133,39 @@ export class Ui {
       const entry = g.log.get(f.id);
       const known = !!entry;
       return `<div class="logcell ${known ? '' : 'unknown'}" title="${known ? esc(f.name) : 'not yet caught'}">
-        <canvas width="72" height="40" data-fish="${f.id}"></canvas>
+        <img class="logfish" src="${fishArtSrc(f)}" alt="">
         <div class="n">${known ? esc(f.name) : '???'}${known ? `<br>×${entry.count} · ${entry.bestKg.toFixed(1)}kg` : ''}</div></div>`;
     }).join('');
     const lureRows = LURES.map((l) => {
       const owned = g.ownedLures.has(l.id), equipped = g.lure === l.id;
       return `<div class="shopitem ${equipped ? 'equipped' : ''}">
-        <span>${equipped ? '🪝 ' : ''}<b>${esc(l.name)}</b>
-          <span class="note">${l.kind} lure${owned ? '' : ''}</span></span>
+        <img class="lureimg" src="assets/sprites/lure/${l.id}.webp" alt="">
+        <span class="grow">${equipped ? '🪝 ' : ''}<b>${esc(l.name)}</b>
+          <span class="note">${l.kind} lure</span></span>
         <button data-lure="${l.id}" ${!owned && g.coins < l.price ? 'disabled' : ''}>
-          ${equipped ? 'tied on' : owned ? 'tie on' : `🪙 ${l.price}`}</button></div>`;
+          ${equipped ? 'tied on' : owned ? 'tie on' : `◉ ${l.price}`}</button></div>`;
     }).join('');
     const gearRows = GEAR.filter((x) => x.price > 0).map((x) => {
       const slot = x.id.startsWith('rod') ? 'rod' : x.id.startsWith('line') ? 'line' : 'lamp';
       const equipped = g[slot] === x.id;
       const owned = g.ownedGear && g.ownedGear.has(x.id);
       return `<div class="shopitem ${equipped ? 'equipped' : ''}">
-        <span><b>${esc(x.name)}</b> <span class="note">${esc(x.note)}</span></span>
+        <span class="grow"><b>${esc(x.name)}</b> <span class="note">${esc(x.note)}</span></span>
         <button data-gear="${x.id}" ${!owned && g.coins < x.price ? 'disabled' : ''}>
-          ${equipped ? 'in hand' : owned ? 'equip' : `🪙 ${x.price}`}</button></div>`;
+          ${equipped ? 'in hand' : owned ? 'equip' : `◉ ${x.price}`}</button></div>`;
     }).join('');
     const waterBtns = WATERS.map((w, i) => {
       const unlocked = g.unlockedWaters.has(i);
       return `<button class="waterbtn ${g.water === i ? 'here' : ''}" data-water="${i}"
         ${!unlocked && g.coins < w.unlock ? 'disabled' : ''}>
-        ${g.water === i ? '🛶 ' : ''}<b>${w.name}</b>${unlocked ? '' : ` · 🪙 ${w.unlock}`}
+        ${g.water === i ? '🛶 ' : ''}<b>${w.name}</b>${unlocked ? '' : ` · ◉ ${w.unlock}`}
         <span class="note">${w.sub}</span></button>`;
     }).join('');
     this.show(`<div class="panel" id="logshop">
       <h2>📖 Catch Log &amp; Lantern Shop</h2>
       <p class="worth" style="text-align:center">Day ${g.day} so far:
         <b>${g.dayCatch} fish</b> · <b>${g.dayKg.toFixed(1)} kg</b> ·
-        basket worth <b>${basketValue} coins</b> · purse <b>🪙 ${g.coins}</b> ·
+        basket worth <b>${basketValue} coins</b> · purse <b>◉ ${g.coins}</b> ·
         log <b>${g.speciesFound()}/60 species</b> ·
         festival <b>${g.lifetimeValue}/${FESTIVAL_GOAL}</b></p>
       <div class="waterrow">${waterBtns}</div>
@@ -177,28 +175,11 @@ export class Ui {
         <div><h3>THE SHOP</h3>
           <div class="shopitem" style="border-color:#ffd257">
             <span><b>Sell today's basket</b> <span class="note">${g.basket.length} fish</span></span>
-            <button id="sellbtn" ${g.basket.length ? '' : 'disabled'}>sell · 🪙 ${basketValue}</button></div>
-          <div class="scrollbox">${lureRows}${gearRows}</div></div>
+            <button id="sellbtn" ${g.basket.length ? '' : 'disabled'}>sell · ◉ ${basketValue}</button></div>
+          <div class="scrollbox">${lureRows}<h4 class="shophead">RODS, LINE &amp; LANTERNS</h4>${gearRows}</div></div>
       </div>
       <button class="bigbtn" id="closebtn">🎣 Back to the water</button>
     </div>`);
-    // paint the log's little fish portraits (silhouettes until caught)
-    this.overlay.querySelectorAll('canvas[data-fish]').forEach((cv) => {
-      const f = FISH[Number(cv.dataset.fish)];
-      const ctx = cv.getContext('2d');
-      if (f.sprite) {
-        const img = new Image();
-        img.onload = () => {
-          const h = 40, w = h * img.naturalWidth / img.naturalHeight;
-          ctx.drawImage(img, 36 - w / 2, 0, w, h);
-        };
-        img.src = `assets/sprites/fish-${f.sprite}.webp`;
-      } else {
-        ctx.save(); ctx.translate(36, 20);
-        paintProceduralFish(ctx, f, 58, f.id);
-        ctx.restore();
-      }
-    });
     $('closebtn').onclick = () => this.actions.closePanel();
     const sell = $('sellbtn');
     if (sell) sell.onclick = () => this.actions.sell();
@@ -223,7 +204,7 @@ export class Ui {
       <div class="catchstats"><span><b>${d.caught}</b> fish</span>
         <span><b>${d.kg.toFixed(1)}</b> kg</span>
         <span><b>${d.sold}</b> coins sold</span></div>
-      <p class="sub">Purse: <b>🪙 ${g.coins}</b> · Log: <b>${g.speciesFound()}/60</b> ·
+      <p class="sub">Purse: <b>◉ ${g.coins}</b> · Log: <b>${g.speciesFound()}/60</b> ·
         Festival: <b>${g.lifetimeValue}/${FESTIVAL_GOAL}</b> coins of catch<br>
         ${7 - g.day} night${7 - g.day === 1 ? '' : 's'} left before the Lantern Festival.</p>
       <button class="bigbtn" id="nextbtn">🌙 Sleep, then Day ${g.day + 1}</button>

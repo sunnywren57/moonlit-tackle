@@ -108,7 +108,8 @@ export class Game {
     this.zone = this.castPower < 0.3 ? 0 : this.castPower < 0.55 ? 1 : this.castPower < 0.8 ? 2 : 3;
     this.phase = 'flying';
     this.flight = 0;
-    this.bobber = { x: 0.30, y: 0.52, tx: 0.42 + this.castPower * 0.5, ty: 0.60 + this.castPower * 0.24 };
+    // the bobber always lands in open water: never under the panels or buttons
+    this.bobber = { x: 0.30, y: 0.52, tx: 0.40 + this.castPower * 0.44, ty: 0.585 + this.castPower * 0.20 };
     this.events.push({ type: 'cast' });
     return this.zone;
   }
@@ -271,6 +272,8 @@ export class Game {
     return total;
   }
   buyLure(id) {
+    if (['fight', 'bite', 'flying', 'waiting'].includes(this.phase)
+      && this.lure !== id) return 'busy'; // no retying mid-fight
     const lure = LURES[id];
     if (this.ownedLures.has(id)) { this.lure = id; return 'equipped'; }
     if (this.coins < lure.price) return 'denied';
@@ -290,6 +293,7 @@ export class Game {
     return 'bought';
   }
   travelTo(waterId) {
+    if (['fight', 'bite', 'flying', 'waiting'].includes(this.phase)) return 'busy';
     if (!this.unlockedWaters.has(waterId)) {
       const price = WATERS[waterId].unlock;
       if (this.coins < price) return 'denied';
@@ -303,7 +307,10 @@ export class Game {
   }
   advanceClock(amount) {
     this.clock += amount;
-    if (this.clock >= 1 && this.screen === 'play') this.endDay();
+    if (this.clock < 1) return;
+    // dawn waits politely behind the catch card instead of being lost
+    if (this.screen === 'play') this.endDay();
+    else this.pendingDawn = true;
   }
   endDay() {
     const sold = this.sellBasket();
@@ -324,5 +331,7 @@ export class Game {
     return { won, value: this.lifetimeValue, goal: FESTIVAL_GOAL,
       species: this.speciesFound(), caught: this.catchCount, bestKg: this.bestKg };
   }
-  continueEndless() { this.day = 8; this.nextDay(); this.day = 8; }
+  continueEndless() {
+    this.day = 7; this.nextDay(); // rolls to day 8, endless nights
+  }
 }
