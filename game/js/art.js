@@ -1,5 +1,6 @@
-// MOONLIT TACKLE painter: moonlit waters, lantern boat, dynamic fisherwoman,
-// leaping fish, splashes, rain and fireflies — all on one canvas.
+// MOONLIT TACKLE painter: moonlit waters, one integrated lantern-boat
+// painting per pose (fisherwoman + boat + lanterns + near water as a single
+// illustration), leaping fish, splashes, rain and fireflies — one canvas.
 import { WATERS } from './data.js';
 
 export const W = 1280, H = 720;
@@ -10,7 +11,7 @@ export class Painter {
     this.cv = canvas; this.ctx = canvas.getContext('2d');
     this.t = 0; this.particles = []; this.ripples = [];
     this.images = {};
-    const names = ['backdrop', 'cast', 'reel', 'triumph',
+    const names = ['backdrop', 'plate-cast', 'plate-reel', 'plate-triumph',
       'fish-koi', 'fish-eel', 'fish-snapper', 'fish-lantern', 'fish-ray', 'fish-arowana'];
     for (const n of names) {
       const img = new Image();
@@ -131,123 +132,85 @@ export class Painter {
     }
   }
 
+  // The fisherwoman, her boat, both lanterns and the near water are ONE
+  // painting per pose: shared lantern light, feet planted on the deck with
+  // contact shadow, hull reflection painted in. The whole plate bobs and
+  // rocks as a single unit; her lean in a fight tilts the hull with her
+  // weight. Per-pose anchors (rod tip, bow lantern, catch basket) are
+  // measured from each plate's geometry as fractions of its size, then
+  // rotated by the same rock angle, so the line always leaves the rod tip
+  // she is actually holding.
   drawBoatAndFisher(game) {
     const c = this.ctx;
-    const bob = Math.sin(this.t * 1.15) * 4;
-    const sway = Math.sin(this.t * 0.9) * 0.008;
-    const bx = 104, by = 524 + bob;
-    // contact shadow + reflection
-    c.fillStyle = 'rgba(3,14,26,0.55)';
-    c.beginPath(); c.ellipse(bx + 168, by + 74, 215, 26, 0, 0, 7); c.fill();
-    c.save();
-    c.translate(bx + 168, by + 58); c.rotate(sway); c.translate(-(bx + 168), -(by + 58));
-    // hull: planked wooden lantern boat, bow to the right
-    const hull = c.createLinearGradient(0, by, 0, by + 92);
-    hull.addColorStop(0, '#a06a38'); hull.addColorStop(0.5, '#7a4a26'); hull.addColorStop(1, '#4a2c14');
-    c.fillStyle = hull;
-    c.beginPath();
-    c.moveTo(bx - 8, by + 6);
-    c.quadraticCurveTo(bx + 150, by + 34, bx + 322, by - 16); // gunwale to bow tip
-    c.quadraticCurveTo(bx + 300, by + 52, bx + 210, by + 78);
-    c.quadraticCurveTo(bx + 90, by + 92, bx + 18, by + 66);
-    c.quadraticCurveTo(bx - 14, by + 40, bx - 8, by + 6);
-    c.fill();
-    c.strokeStyle = 'rgba(255,214,150,0.9)'; c.lineWidth = 4.5;
-    c.beginPath();
-    c.moveTo(bx - 8, by + 6);
-    c.quadraticCurveTo(bx + 150, by + 34, bx + 322, by - 16);
-    c.stroke();
-    // warm lantern light spilling across the hull and water
-    const spill = c.createRadialGradient(bx + 300, by - 60, 10, bx + 300, by - 60, 300);
-    spill.addColorStop(0, 'rgba(255,190,100,0.30)');
-    spill.addColorStop(1, 'rgba(255,190,100,0)');
-    c.fillStyle = spill;
-    c.beginPath(); c.ellipse(bx + 190, by + 46, 280, 95, 0, 0, 7); c.fill();
-    // planks
-    c.strokeStyle = 'rgba(20,10,4,0.45)'; c.lineWidth = 2;
-    for (let i = 1; i <= 3; i++) {
-      c.beginPath();
-      c.moveTo(bx + 4, by + 8 + i * 17);
-      c.quadraticCurveTo(bx + 155, by + 34 + i * 15, bx + 312 - i * 16, by - 8 + i * 19);
-      c.stroke();
-    }
-    // deck, basket of the day's catch, coiled rope
-    c.fillStyle = '#b98a52';
-    c.beginPath(); c.ellipse(bx + 150, by + 22, 150, 19, 0, 0, 7); c.fill();
-    c.strokeStyle = 'rgba(70,42,16,0.65)'; c.lineWidth = 2;
-    for (let i = -4; i <= 4; i++) {
-      c.beginPath(); c.moveTo(bx + 150 + i * 32, by + 6);
-      c.lineTo(bx + 150 + i * 32, by + 38); c.stroke();
-    }
-    c.fillStyle = '#a8763e';
-    c.beginPath(); c.ellipse(bx + 62, by + 8, 34, 24, 0, 0, 7); c.fill();
-    c.strokeStyle = 'rgba(60,36,12,0.7)'; c.lineWidth = 2;
-    for (let i = -2; i <= 2; i++) {
-      c.beginPath(); c.ellipse(bx + 62, by + 8 + i * 7, 34 - Math.abs(i) * 4, 9, 0, 0, Math.PI); c.stroke();
-    }
-    if (game.basket.length) {
-      c.fillStyle = '#ffd98a'; c.font = 'bold 17px Georgia, serif'; c.textAlign = 'center';
-      c.fillText(`×${game.basket.length}`, bx + 62, by - 22);
-    }
-    // lantern post at the bow, warm glow that breathes
-    const lx = bx + 306, ly = by - 158;
-    c.strokeStyle = '#3a2412'; c.lineWidth = 7;
-    c.beginPath(); c.moveTo(bx + 282, by + 8); c.quadraticCurveTo(bx + 296, by - 70, lx, ly + 16); c.stroke();
-    const flicker = 0.92 + Math.sin(this.t * 7.3) * 0.05 + Math.sin(this.t * 13.7) * 0.03;
-    const glow = c.createRadialGradient(lx, ly, 0, lx, ly, 150 * flicker);
-    glow.addColorStop(0, 'rgba(255,196,96,0.55)');
-    glow.addColorStop(0.4, 'rgba(255,160,60,0.18)');
-    glow.addColorStop(1, 'rgba(255,160,60,0)');
-    c.fillStyle = glow;
-    c.beginPath(); c.arc(lx, ly, 150 * flicker, 0, 7); c.fill();
-    c.fillStyle = '#ffdf9e';
-    c.beginPath(); c.ellipse(lx, ly, 22, 30, 0, 0, 7); c.fill();
-    c.strokeStyle = '#b8432a'; c.lineWidth = 2.6;
-    for (let i = -1; i <= 1; i++) {
-      c.beginPath(); c.ellipse(lx, ly, 22 - Math.abs(i) * 8, 30, 0, 0, 7); c.stroke();
-    }
-    c.fillStyle = '#7a2a18'; c.fillRect(lx - 13, ly - 38, 26, 9); c.fillRect(lx - 13, ly + 29, 26, 9);
-    // a second small lantern at the stern
-    const sx2 = bx + 6, sy2 = by - 52;
-    c.strokeStyle = '#3a2412'; c.lineWidth = 5;
-    c.beginPath(); c.moveTo(bx + 16, by + 14); c.quadraticCurveTo(bx + 2, by - 24, sx2, sy2 + 12); c.stroke();
-    const glow2 = c.createRadialGradient(sx2, sy2, 0, sx2, sy2, 84);
-    glow2.addColorStop(0, 'rgba(255,196,96,0.5)'); glow2.addColorStop(1, 'rgba(255,196,96,0)');
-    c.fillStyle = glow2;
-    c.beginPath(); c.arc(sx2, sy2, 84, 0, 7); c.fill();
-    c.fillStyle = '#ffdf9e';
-    c.beginPath(); c.ellipse(sx2, sy2, 13, 18, 0, 0, 7); c.fill();
-    c.strokeStyle = '#b8432a'; c.lineWidth = 2;
-    c.beginPath(); c.ellipse(sx2, sy2, 13, 18, 0, 0, 7); c.stroke();
-    c.restore();
-
-    // the fisherwoman: pose follows the phase, idle sway keeps her alive
     const pose = game.screen === 'catch' ? 'triumph'
       : (game.phase === 'fight' || game.phase === 'waiting' || game.phase === 'bite') ? 'reel'
       : 'cast';
-    const img = this.images[pose];
-    const feetX = bx + 144, feetY = by + 26;
-    const height = pose === 'triumph' ? 330 : 342;
+    const img = this.images['plate-' + pose];
+    const anchors = {
+      cast:    { tip: [0.630, 0.015], lantern: [0.885, 0.420], basket: [0.205, 0.640] },
+      reel:    { tip: [0.685, 0.085], lantern: [0.875, 0.420], basket: [0.140, 0.600] },
+      triumph: { tip: [0.045, 0.230], lantern: [0.885, 0.440], basket: [0.200, 0.610] },
+    }[pose];
+    const bob = Math.sin(this.t * 1.15) * 4;
+    const sway = Math.sin(this.t * 0.9) * 0.008;
     const lean = game.phase === 'fight' && game.fight
       ? -0.05 - game.fight.tension * 0.10 + Math.sin(this.t * 9) * 0.006 * game.fight.tension
       : Math.sin(this.t * 1.3) * 0.012;
+    const rock = sway + lean * 0.38;
+    const pw = 664;
+    const ph = img.complete && img.naturalWidth
+      ? pw * img.naturalHeight / img.naturalWidth : 450;
+    const pivot = [332, 602 + bob];
+    const left = pivot[0] - pw / 2, top = 656 + bob - ph;
+    const place = ([fx, fy]) => {
+      const x = left + fx * pw, y = top + fy * ph;
+      const cos = Math.cos(rock), sin = Math.sin(rock);
+      const dx = x - pivot[0], dy = y - pivot[1];
+      return [pivot[0] + dx * cos - dy * sin, pivot[1] + dx * sin + dy * cos];
+    };
+    // soft shadow the hull casts on the water, under the painted reflection
+    c.fillStyle = 'rgba(3,14,26,0.50)';
+    c.beginPath(); c.ellipse(330, 632 + bob, 305, 30, 0, 0, 7); c.fill();
     if (img.complete && img.naturalWidth) {
-      const w = height * img.naturalWidth / img.naturalHeight;
       c.save();
-      c.translate(feetX, feetY); c.rotate(lean + sway);
-      c.shadowColor = 'rgba(255,180,90,0.35)'; c.shadowBlur = 22;
-      c.drawImage(img, -w / 2, -height, w, height);
+      c.translate(pivot[0], pivot[1]); c.rotate(rock);
+      c.translate(-pivot[0], -pivot[1]);
+      c.drawImage(img, left, top, pw, ph);
+      // this water's ambient wash over the plate, so the same painting
+      // sits in a green pond, an amber canal or a violet reef
+      const wash = c.createRadialGradient(330, 430, 60, 330, 430, 420);
+      wash.addColorStop(0, WATERS[game.water].tint);
+      wash.addColorStop(1, 'rgba(0,0,0,0)');
+      c.globalAlpha = 0.55; c.fillStyle = wash;
+      c.beginPath(); c.ellipse(330, 440, 360, 250, 0, 0, 7); c.fill();
+      c.globalAlpha = 1;
+      // bow lantern glow breathing over hull, deck and her rim light
+      const [lx, ly] = [left + anchors.lantern[0] * pw, top + anchors.lantern[1] * ph];
+      const flicker = 0.92 + Math.sin(this.t * 7.3) * 0.05 + Math.sin(this.t * 13.7) * 0.03;
+      const glow = c.createRadialGradient(lx, ly, 0, lx, ly, 170 * flicker);
+      glow.addColorStop(0, 'rgba(255,196,96,0.34)');
+      glow.addColorStop(0.45, 'rgba(255,160,60,0.12)');
+      glow.addColorStop(1, 'rgba(255,160,60,0)');
+      c.fillStyle = glow;
+      c.beginPath(); c.arc(lx, ly, 170 * flicker, 0, 7); c.fill();
+      if (game.basket.length) {
+        const [kx, ky] = [left + anchors.basket[0] * pw, top + anchors.basket[1] * ph];
+        c.fillStyle = 'rgba(10,24,38,0.72)';
+        c.beginPath(); c.ellipse(kx, ky - 34, 26, 15, 0, 0, 7); c.fill();
+        c.fillStyle = '#ffd98a'; c.font = 'bold 17px Georgia, serif'; c.textAlign = 'center';
+        c.fillText(`\u00d7${game.basket.length}`, kx, ky - 28);
+      }
       c.restore();
     }
-    // rod tip in world space: per-pose local anchor measured from the sprite
-    // geometry (cast and reel tips both upper-right, over the water; the reel
-    // sprite faces the fish, torso leaning back, legs braced), rotated by the
-    // same lean + sway as the sprite so the line always leaves the rod she holds
-    const localTips = { cast: [114, -340], reel: [141, -304], triumph: [56, -308] };
-    const [lx2, ly2] = localTips[pose];
-    const ang = lean + sway, cos = Math.cos(ang), sin = Math.sin(ang);
-    const tip = [feetX + lx2 * cos - ly2 * sin, feetY + lx2 * sin + ly2 * cos];
-    return { tip, lantern: [lx, ly + bob], feet: [feetX, feetY] };
+    // haze band across the waterline melts the painted near-water into
+    // the scene water, so hull, reflection and lake read as one surface
+    const haze = c.createLinearGradient(0, 552, 0, 668);
+    haze.addColorStop(0, 'rgba(170,205,230,0)');
+    haze.addColorStop(0.55, 'rgba(170,205,230,0.10)');
+    haze.addColorStop(1, 'rgba(10,34,56,0.30)');
+    c.fillStyle = haze; c.fillRect(0, 552, 720, 116);
+    return { tip: place(anchors.tip), lantern: place(anchors.lantern),
+      feet: place([0.42, 0.72]) };
   }
 
   bobberPos(game, boat = null) {
