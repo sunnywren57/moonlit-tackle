@@ -235,15 +235,15 @@ export class Painter {
       const w = height * img.naturalWidth / img.naturalHeight;
       c.save();
       c.translate(feetX, feetY); c.rotate(lean + sway);
-      if (pose === 'reel') c.scale(-1, 1); // rod tip over the water
       c.shadowColor = 'rgba(255,180,90,0.35)'; c.shadowBlur = 22;
       c.drawImage(img, -w / 2, -height, w, height);
       c.restore();
     }
-    // rod tip in world space: per-pose local anchor from the sprite geometry
-    // (cast tip top-right, reel tip flipped to the right), rotated by the same
-    // lean + sway as the sprite so the line always leaves the rod she holds
-    const localTips = { cast: [114, -340], reel: [119, -200], triumph: [56, -308] };
+    // rod tip in world space: per-pose local anchor measured from the sprite
+    // geometry (cast and reel tips both upper-right, over the water; the reel
+    // sprite faces the fish, torso leaning back, legs braced), rotated by the
+    // same lean + sway as the sprite so the line always leaves the rod she holds
+    const localTips = { cast: [114, -340], reel: [141, -304], triumph: [56, -308] };
     const [lx2, ly2] = localTips[pose];
     const ang = lean + sway, cos = Math.cos(ang), sin = Math.sin(ang);
     const tip = [feetX + lx2 * cos - ly2 * sin, feetY + lx2 * sin + ly2 * cos];
