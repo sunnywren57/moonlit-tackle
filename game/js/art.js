@@ -8,8 +8,8 @@ const WATER_Y = 512;
 const norm = ([x, y]) => { const d = Math.hypot(x, y) || 1; return [x / d, y / d]; };
 
 // Mouth point of every fish illustration, as a fraction of its image
-// (measured from the artwork), so the hook and line end exactly in the
-// mouth for all 60 species, at any size or tilt.
+// (measured from the artwork), so the line ends inside the mouth
+// interior for all 60 species, at any size or tilt.
 export const MOUTHS = {
   0:[.024,.638],1:[.012,.465],2:[.013,.85],3:[.084,.606],4:[.039,.652],5:[.069,.743],
   6:[.045,.62],7:[.039,.607],8:[.041,.598],9:[.043,.556],10:[.047,.559],11:[.06,.609],
@@ -235,6 +235,47 @@ export class Painter {
       glow.addColorStop(1, 'rgba(255,160,60,0)');
       c.fillStyle = glow;
       c.beginPath(); c.arc(lx, ly, 170 * flicker, 0, 7); c.fill();
+      if (pose === 'triumph' && game.lastCatch) {
+        // The fish she holds aloft IS the species just caught — the same
+        // illustration as the catch card, sized by its weight, belly
+        // resting in her gripping hand, lit by the same lantern glow.
+        // (The plate itself holds no fish; this is drawn per catch.)
+        const caught = game.lastCatch;
+        const fimg = caught.fish.sprite
+          ? this.images['fish-' + caught.fish.sprite]
+          : this.fishImages[caught.fish.id];
+        if (fimg && fimg.complete && fimg.naturalWidth) {
+          const aspect = fimg.naturalWidth / fimg.naturalHeight;
+          const grow = Math.max(0.8, Math.min(1.28, 0.82 + caught.kg / 14));
+          let fw = 124 * grow, fh = fw / aspect;
+          if (fh > 116 * grow) { fh = 116 * grow; fw = fh * aspect; }
+          const handX = left + 0.403 * pw, handY = top + 0.118 * ph;
+          const cx = handX + 6, cy = handY - fh * 0.34;
+          // contact shadow where belly meets fingers
+          c.fillStyle = 'rgba(40,16,6,0.35)';
+          c.beginPath(); c.ellipse(handX, handY + 3, fw * 0.30, 7, 0, 0, 7); c.fill();
+          c.save();
+          c.translate(cx, cy);
+          c.rotate(-0.16 + Math.sin(this.t * 2.2) * 0.045); // alive, wriggling
+          if (caught.fish.rarity >= 2) {
+            c.shadowColor = 'rgba(255,210,110,0.55)'; c.shadowBlur = 22;
+          } else {
+            c.shadowColor = 'rgba(255,196,96,0.35)'; c.shadowBlur = 12;
+          }
+          c.drawImage(fimg, -fw / 2, -fh / 2, fw, fh);
+          c.restore(); c.shadowBlur = 0;
+          // sparkles shaken off the held fish, same magic as the plate
+          for (let i = 0; i < 9; i++) {
+            const a = this.t * 1.7 + i * 2.4;
+            const sx = cx + Math.cos(a) * fw * 0.55;
+            const sy = cy + Math.sin(a * 1.3) * fh * 0.55;
+            c.globalAlpha = 0.35 + 0.4 * Math.abs(Math.sin(this.t * 3 + i * 1.9));
+            c.fillStyle = '#ffe9b0';
+            c.beginPath(); c.arc(sx, sy, 1.8, 0, 7); c.fill();
+          }
+          c.globalAlpha = 1;
+        }
+      }
       if (game.basket.length) {
         const [kx, ky] = [left + anchors.basket[0] * pw, top + anchors.basket[1] * ph];
         // a small tally tag tied on the basket rim itself
@@ -375,14 +416,15 @@ export class Painter {
       return;
     }
     const target = game.phase === 'fight' && game.fight
-      ? this.hookGeom(game, boat.tip).eye : this.bobberPos(game, boat);
+      ? this.hookGeom(game, boat.tip).inside : this.bobberPos(game, boat);
     if (!target) return;
-    // The line leaves the rod TIP and is tied to the hook's EYE (fight:
-    // the hook point itself is embedded in the fish's lip, the eye sits
-    // clear of the mouth along the pull) or to the top of the bobber's
-    // stem. Even at full tension it keeps a micro catenary — a real line
-    // under load still curves a little — and the sag deepens as tension
-    // falls or while waiting.
+    // The line leaves the rod TIP and runs INTO the fish's mouth: the
+    // hook is inside the mouth, so the line's last sample is a point in
+    // the mouth interior, past the lips — never tied to a hook eye
+    // dangling outside, never ending at the lip surface. (Waiting: the
+    // line ties to the top of the bobber's stem.) Even at full tension
+    // it keeps a micro catenary — a real line under load still curves a
+    // little — and the sag deepens as tension falls or while waiting.
     const lineEnd = game.phase === 'fight' ? target : [target[0], target[1] - 17];
     const tension = game.phase === 'fight' && game.fight ? game.fight.tension : 0;
     const sag = game.phase === 'fight' ? 12 + (1 - Math.min(1, tension)) * 32
@@ -489,9 +531,8 @@ export class Painter {
     const w = size * 1.62; return [w, w / aspect];
   }
 
-  // where the hook point embeds in the fish's lip, in world space: the
-  // mouth point measured from that species' own illustration, rotated
-  // by the fish's tilt
+  // where the mouth opening is, in world space: the mouth point
+  // measured from that species' own illustration, rotated by the tilt
   hookPos(game) {
     const { x, y, size, tilt } = this.fightGeom(game);
     const fish = game.fight.fish;
@@ -502,19 +543,26 @@ export class Painter {
     return [x + hx * cos - hy * sin, y + hx * sin + hy * cos];
   }
 
-  // full hook geometry: point embedded in the lip corner, bend hanging
-  // outside/below the mouth, shank rising along the pull toward the rod,
-  // eye clear of the mouth where the line is tied. u = pull direction
-  // (mouth -> rod tip), side = the bend side (down/out of the mouth).
+  // full hook geometry: the hook itself sits INSIDE the mouth, so what
+  // shows is the line crossing the lips. mouth = the lip opening,
+  // inside = a point in the mouth interior along the fish's own body
+  // axis (head -> tail), where the line ends. u = pull direction
+  // (mouth -> rod tip), side = the bend side, eye kept for the empty
+  // rig that dangles after an escape.
   hookGeom(game, tip) {
     const mouth = this.hookPos(game);
-    const { size } = this.fightGeom(game);
+    const { size, tilt } = this.fightGeom(game);
     const s = Math.max(0.62, Math.min(1.3, size / 155));
     const u = norm([tip[0] - mouth[0], tip[1] - mouth[1]]);
     const side = [u[1], -u[0]];
     const eye = [mouth[0] + (u[0] * 19 + side[0] * 0.5) * s,
                  mouth[1] + (u[1] * 19 + side[1] * 0.5) * s];
-    return { mouth, eye, s, u, side };
+    // into the mouth: along the body axis from the lips, deep enough
+    // that the line visibly disappears inside, scaled with the fish
+    const depth = Math.max(15, Math.min(30, size * 0.17));
+    const into = [Math.cos(tilt), Math.sin(tilt)];
+    const inside = [mouth[0] + into[0] * depth, mouth[1] + into[1] * depth];
+    return { mouth, inside, eye, s, u, side };
   }
 
   drawFightFish(game) {
@@ -569,14 +617,29 @@ export class Painter {
       paintProceduralFish(c, fish, size, this.t); // only while art loads
     }
     c.restore();
-    if (hooked && hookAt) this.drawHook(hookAt);
+    if (hooked && hookAt) this.drawLineIntoMouth(hookAt);
   }
 
-  // The hook, embedded: its point disappears into the lip corner, the
-  // bend hangs outside the mouth, the shank rises along the pull and
-  // the eye — where the line is tied — sits clear of the lips. Drawn in
-  // the pull frame (a = toward the rod, b = bend side) so it stays
-  // seated in the mouth at any fish size, tilt or leap phase.
+  // The last stretch of line, drawn over the lips: it arrives along the
+  // pull, crosses the mouth opening and ends INSIDE the mouth interior
+  // (the hook is in there, out of sight — no metal dangling on the lip).
+  // A soft pinch shadow at the lips sells the contact point.
+  drawLineIntoMouth({ mouth, inside, s, u }) {
+    const c = this.ctx;
+    const from = [mouth[0] + u[0] * 30 * s, mouth[1] + u[1] * 30 * s];
+    const mid = [(from[0] + mouth[0]) / 2, (from[1] + mouth[1]) / 2];
+    this.paintedLine(from[0], from[1], mid[0], mid[1] + 2,
+      inside[0], inside[1], { tension: 0.7 });
+    c.fillStyle = 'rgba(52,18,10,0.35)';
+    c.beginPath();
+    c.ellipse(mouth[0], mouth[1], 3.6 * s, 2.7 * s, 0, 0, 7); c.fill();
+  }
+
+  // The empty hook, dangling from the leader after an escape: bend
+  // hanging below, shank rising along the pull, eye where the line is
+  // tied. (During a fight the hook is inside the fish's mouth and is
+  // not drawn at all.) Drawn in the pull frame (a = toward the rod,
+  // b = bend side).
   drawHook({ mouth, eye, s, u, side }) {
     const c = this.ctx;
     const P = (a, b) => [mouth[0] + (u[0] * a + side[0] * b) * s,
